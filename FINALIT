@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+# IT+ v6.5 Ultimate Super Loader — Flask Web UI with history, visuals, chat focus, and full module access
+
+from flask import Flask, request, render_template_string, jsonify
+from datetime import datetime
+import functools, json, os
+
+app = Flask(__name__)
+
+# ---------------- HTML UI ----------------
+HTML_UI = """
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>IT+ v6.5 Interface</title>
+<style>
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f2f2f5; margin:0; padding:20px; }
+h1 { text-align:center; color:#1c1c1e; }
+button { display:block; margin:8px auto; padding:12px 24px; font-size:16px; border:none; border-radius:8px; background:#007aff; color:white; cursor:pointer; transition:0.2s;}
+button:hover { background:#0051a8; }
+input, select { padding:10px; font-size:14px; margin:5px; width:80%; max-width:320px; display:block; margin-left:auto; margin-right:auto; border-radius:6px; border:1px solid #ccc;}
+#output { margin-top:20px; padding:12px; background:white; border-radius:8px; max-height:400px; overflow-y:auto; white-space:pre-wrap; border:1px solid #ddd;}
+.tooltip { position:relative; display:inline-block; }
+.tooltip .tooltiptext { visibility:hidden; width:220px; background-color:#333; color:#fff; text-align:left; border-radius:6px; padding:5px; position:absolute; z-index:1; bottom:125%; left:50%; margin-left:-110px; opacity:0; transition:opacity 0.3s; font-size:12px;}
+.tooltip:hover .tooltiptext { visibility:visible; opacity:1; }
+</style>
+</head>
+<body>
+
+<h1>IT+ v6.5 Chat & Analysis</h1>
+
+<input type="text" id="msg" placeholder="Enter message, topic, or seed">
+<select id="user">
+  <option value="Aaron" selected>Aaron</option>
+</select>
+
+<div id="buttons"></div>
+<select id="moduleDropdown" style="margin:10px auto; display:block;">
+  <option value="">Select module...</option>
+</select>
+
+<button onclick="runSelectedModule()">Run Selected Module</button>
+
+<div id="output"></div>
+
+<script>
+const MODULES = {{modules}};
+const DESCRIPTIONS = {{descriptions}};
+
+function buildButtons(){
+    let container = document.getElementById("buttons");
+    container.innerHTML="";
+    let mainModules = ["CONVERSE_IT","MATH_IT","AARON_IT","VIP_DEMO_SCRIPT"];
+    mainModules.forEach(mod=>{
+        let btn=document.createElement("button");
+        btn.innerText=mod;
+        btn.className="tooltip";
+        let tip=document.createElement("span");
+        tip.className="tooltiptext";
+        tip.innerText=DESCRIPTIONS[mod]||"";
+        btn.appendChild(tip);
+        btn.onclick=()=>runModule(mod);
+        container.appendChild(btn);
+    });
+
+    // Populate dropdown
+    let dd = document.getElementById("moduleDropdown");
+    dd.innerHTML='<option value="">Select module...</option>';
+    MODULES.forEach(mod=>{
+        let opt=document.createElement("option");
+        opt.value=mod;
+        opt.text=mod;
+        dd.appendChild(opt);
+    });
+}
+
+function runModule(module){
+    const msg=document.getElementById("msg").value;
+    const user=document.getElementById("user").value;
+    let url=`/${module}?user_id=${encodeURIComponent(user)}`;
+    if(msg) url+=`&msg=${encodeURIComponent(msg)}`;
+    fetch(url)
+        .then(resp=>resp.text())
+        .then(data=>{
+            let out=document.getElementById("output");
+            out.innerText+=`\n> [${module}] → ${data}\n`;
+            out.scrollTop=out.scrollHeight;
+        })
+        .catch(err=>document.getElementById("output").innerText+=`\n[ERROR] ${err}`);
+}
+
+function runSelectedModule(){
+    let mod = document.getElementById("moduleDropdown").value;
+    if(!mod){ alert("Select a module"); return; }
+    runModule(mod);
+}
+
+buildButtons();
+</script>
+
+</body>
+</html>
+"""
+
+# ---------------- Utilities ----------------
+USER_MEMORY = {}
+ERROR_LOG_FILE="itp_errors.log"
+
+def Timestamp(): return datetime.now().isoformat()
+def PrintStamped(msg):
+    ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    formatted=f"[IT+] [{ts}] {msg}"
+    print(formatted)
+    return formatted
+
+def StoreUserMemory(user_id,module_name,data):
+    if user_id not in USER_MEMORY: USER_MEMORY[user_id]={}
+    if module_name not in USER_MEMORY[user_id]: USER_MEMORY[user_id][module_name]=[]
+    USER_MEMORY[user_id][module_name].append(data)
+
+def LogError(module_name, err):
+    ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    entry=f"[{ts}] ERROR in {module_name}: {err}\n"
+    try: 
+        with open(ERROR_LOG_FILE,"a") as f: f.write(entry)
+    except: pass
+    PrintStamped(f"[ERROR LOGGED] {module_name}: {err}")
+
+# ---------------- IT+ Modules ----------------
+def VIP_DEMO_SCRIPT(user_id="Aaron"): PrintStamped("VIP_DEMO_SCRIPT executed"); return "[VIP_DEMO_SCRIPT output]"
+def CONVERSE_IT(topic="general", user_id="Aaron"): PrintStamped(f"CONVERSE_IT topic={topic}"); return f"[CONVERSE_IT output] Topic={topic}"
+def PERCEPTION_SHARP_IT(seed,user_id="Aaron",difficulty=1,ONLY=None,OVER=1): out=f"[PERCEPTION_SHARP_IT] Seed={seed}, difficulty={difficulty}"; PrintStamped(out); return out
+def BRAINSTORM_EXPAND_IT(seed,user_id="Aaron",iterations=3,ONLY=None,OVER=1): out=f"[BRAINSTORM_EXPAND_IT] Seed={seed}, iterations={iterations}"; PrintStamped(out); return out
+def PERCEPTION_BRAINSTORM_LOOP(seed,user_id="Aaron",difficulty=1,iterations=2): results=[]; 
+    for i in range(iterations):
+        p=PERCEPTION_SHARP_IT(f"{seed}-loop{i+1}",user_id,difficulty)
+        b=BRAINSTORM_EXPAND_IT(f"{seed}-loop{i+1}",user_id)
+        results.append({"perception":p,"brainstorm":b})
+    return str(results)
+def SYNTH_IT(domain=None,user_id="Aaron"): out=f"[SYNTH_IT] domain={domain}"; PrintStamped(out); return out
+def REFLECT_SUMMARY_IT(domain=None,user_id="Aaron"): out=f"[REFLECT_SUMMARY_IT] domain={domain}"; PrintStamped(out); return out
+def MATH_IT(expression="1+1",user_id="Aaron"):
+    try: result=eval(expression)
+    except Exception as e: result=f"[ERROR] {e}"
+    PrintStamped(f"MATH_IT {expression}={result}")
+    return str(result)
+def AARON_IT(action="baseline",user_id="Aaron"): out=f"[AARON_IT] Action={action}"; PrintStamped(out); return out
+def KID_PLUS_IT(game="memory-match",user_id="Aaron"): out=f"[KID_PLUS_IT] Game={game}"; PrintStamped(out); return out
+def FLOW_IT(task="generic task",duration=5,user_id="Aaron"): out=f"[FLOW_IT] Task={task}, duration={duration}"; PrintStamped(out); return out
+def TOE_Chat(prompt,user_id="Aaron"): out=f"[TOE_Chat] prompt={prompt}"; PrintStamped(out); return "[Simulated TOE response]"
+def LAYER_IT(input_data=None): out=f"[LAYER_IT] Layers={input_data}"; PrintStamped(out); return out
+def WORKFLOW_IT(x="workflow",user_id="Aaron"): out=f"[WORKFLOW_IT] x={x}"; PrintStamped(out); return out
+def TOE_IT(): return {"physics":"core laws","constants":"fundamental","relations":"all domains linked"}
+# Add new org/financial/system analysis module
+def ORG_ANALYTICS_IT(data="sample org data",user_id="Aaron"):
+    out=f"[ORG_ANALYTICS_IT] analyzing {data}"
+    PrintStamped(out)
+    return out
+
+# ---------------- Module Map ----------------
+MODULES = {
+    "VIP_DEMO_SCRIPT": VIP_DEMO_SCRIPT,
+    "CONVERSE_IT": CONVERSE_IT,
+    "PERCEPTION_SHARP_IT": PERCEPTION_SHARP_IT,
+    "BRAINSTORM_EXPAND_IT": BRAINSTORM_EXPAND_IT,
+    "PERCEPTION_BRAINSTORM_LOOP": PERCEPTION_BRAINSTORM_LOOP,
+    "SYNTH_IT": SYNTH_IT,
+    "REFLECT_SUMMARY_IT": REFLECT_SUMMARY_IT,
+    "MATH_IT": MATH_IT,
+    "AARON_IT": AARON_IT,
+    "KID_PLUS_IT": KID_PLUS_IT,
+    "FLOW_IT": FLOW_IT,
+    "TOE_Chat": TOE_Chat,
+    "LAYER_IT": LAYER_IT,
+    "WORKFLOW_IT": WORKFLOW_IT,
+    "TOE_IT": TOE_IT,
+    "ORG_ANALYTICS_IT": ORG_ANALYTICS_IT
+}
+
+MODULE_DESCRIPTIONS = {k:f"{k} module description" for k in MODULES.keys()}
+
+# ---------------- Routes ----------------
+@app.route("/")
+def home():
+    return render_template_string(
+        HTML_UI,
+        modules=list(MODULES.keys()),
+        descriptions=MODULE_DESCRIPTIONS
+    )
+
+@app.route("/<module>")
+def run_module(module):
+    msg = request.args.get("msg","")
+    user_id = request.args.get("user_id","Aaron")
+    func = MODULES.get(module)
+    if func:
+        try: return str(func(msg) if msg else func(user_id=user_id))
+        except Exception as e: LogError(module,e); return f"[ERROR] {e}"
+    return "Unknown module."
+
+# ---------------- Run server ----------------
+if __name__=="__main__":
+    PrintStamped("IT+ v6.5 Flask server starting on http://127.0.0.1:5000")
+    app.run(host="0.0.0.0", port=5000)
